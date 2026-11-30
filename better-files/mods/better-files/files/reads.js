@@ -16,22 +16,34 @@ const RESTALE_MS = 5000;
 const SKIPPED = [".git", "node_modules", ".venv", "__pycache__", "target", "dist", ".next"];
 
 // Every file under the folder, for the filter: Git's own list where there is one, so ignored
-// files stay out, else find without the folders that are usually huge, cut at a size. A folder
-// Git ignores, such as node_modules, gets an empty list from Git, so find reads it instead.
-async function everyFile(root, on) {
+// files stay out unless the filter's ignored toggle asks for them too, else find without the
+// folders that are usually huge, cut at a size. A folder Git ignores, such as node_modules,
+// gets an empty list from Git, so find reads it instead.
+async function everyFile(root, on, ignored = false) {
   const lsFiles = (...flags) =>
     exec("git", ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.quotepath=off", "ls-files", "-z", ...flags], { cwd: root, on }).catch(
       () => null,
     );
   // Git still lists a tracked file that was deleted but not staged, so those come out.
-  const [git, gone] = await Promise.all([lsFiles("--cached", "--others", "--exclude-standard"), lsFiles("--deleted")]);
+  // `ignored` adds what .gitignore leaves out, for the filter's toggle: untracked files only,
+  // as `--ignored` with `--cached` would list tracked files matching a rule.
+  const [git, gone, more] = await Promise.all([
+    lsFiles("--cached", "--others", "--exclude-standard"),
+    lsFiles("--deleted"),
+    ignored ? lsFiles("--others", "--ignored", "--exclude-standard") : null,
+  ]);
   if (git?.code === 0 && git.stdout) {
-    if (gone?.code !== 0 || !gone.stdout) return git.stdout;
-    const deleted = new Set(gone.stdout.split("\0"));
-    return git.stdout
-      .split("\0")
-      .filter((path) => !deleted.has(path))
-      .join("\0");
+    const deleted = gone?.code === 0 && gone.stdout ? new Set(gone.stdout.split("\0")) : null;
+    const seen = new Set();
+    const paths = [...git.stdout.split("\0"), ...(more?.code === 0 ? more.stdout.split("\0") : [])];
+    const out = [];
+    for (const path of paths) {
+      if (!path || (deleted && deleted.has(path)) || seen.has(path)) continue;
+      seen.add(path);
+      out.push(path);
+    }
+    // Keep the trailing NUL: the filter's reader treats a listing without one as cut short.
+    return out.length ? `${out.join("\0")}\0` : "";
   }
   const depth = SHALLOW_ROOT.test(root.replace(/\/+$/, "") || "/") ? SHALLOW_DEPTH : INDEX_DEPTH;
   const prune = SKIPPED.map((name) => `-name '${name}'`).join(" -o ");
@@ -297,7 +309,11 @@ export const readMethods = {
   // changes on disk but at most every 5 seconds, and every 30 for a folder that can't be watched.
   ensureIndex(cx) {
     const { root, on, key, context } = this;
-    if (!root || !this.filterText() || this.indexing === context) return;
+    const ignored = Boolean(this.searchIgnored);
+    const generation = this.indexGeneration ?? 0;
+    const running = this.indexing;
+    if (!root || !this.filterText() || (running && running.context === context && running.generation === generation))
+      return;
     const index = this.index?.key === key ? this.index : null;
     const age = index ? Date.now() - index.at : Infinity;
     if (index && age < (index.stale ? RESTALE_MS : REINDEX_MS)) {
@@ -311,20 +327,22 @@ export const readMethods = {
       }
       return;
     }
-    this.indexing = context;
+    this.indexing = { context, generation };
     cx.spawn(async (cx) => {
+      // A toggle mid-read starts another read; this one no longer has a say.
+      const current = () => this.current(context) && (this.indexGeneration ?? 0) === generation;
       try {
         // A change on disk while the list is read leaves it stale, to be read again.
         const changes = this.changes;
-        const listing = await everyFile(root, on);
-        if (this.current(context)) {
+        const listing = await everyFile(root, on, ignored);
+        if (current()) {
           this.index = { key, at: Date.now(), stale: this.changes !== changes, ...indexOf(listing) };
           this.indexError = null;
         }
       } catch (e) {
-        if (this.current(context)) this.indexError = e.message ?? String(e);
+        if (current()) this.indexError = e.message ?? String(e);
       } finally {
-        if (this.indexing === context) this.indexing = null;
+        if (this.indexing?.context === context && this.indexing?.generation === generation) this.indexing = null;
         cx.notify();
       }
     });

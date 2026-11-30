@@ -27,7 +27,7 @@ import { agentMethods } from "./actions/agents.js";
 import { menuMethods } from "./actions/menus.js";
 import { treeMethods } from "./views/tree.js";
 import { filterMethods } from "./views/filter.js";
-import { savedDotfiles, toolMethods } from "./views/tools.js";
+import { savedDotfiles, savedIgnored, toolMethods } from "./views/tools.js";
 import { keyMethods } from "./views/keys.js";
 import { viewerMethods } from "./views/viewer.js";
 import { contextMenuMethods } from "./views/context-menu.js";
@@ -130,6 +130,7 @@ class BetterFiles extends View {
     this.treeScroll = ScrollHandle.new();
     this.treeFocus = cx.focus_handle();
     this.dotfiles = savedDotfiles();
+    this.searchIgnored = savedIgnored();
     if (checkingOnly) return;
     this.refresh(cx);
     this.findBetterChanges(cx);
