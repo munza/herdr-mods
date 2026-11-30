@@ -22,7 +22,7 @@ const TREE = { '/repo': [['d', 'src'], ['f', 'b.md'], ['f', 'a.md']], '/repo/src
 // Every file under /repo, as git ls-files -z would list it.
 const EVERY = 'a.md\0b.md\0new.txt\0src/main.go\0';
 
-function world({ pictures = {}, spaceFolder = '/repo', focusOn = null, storage = {}, everything = EVERY, deleted = '', found = '', copyImage, diff = '', layout = {}, mode = 'sidebar', viewer, file, target, tree = TREE, status = ' M b.md\0M  src/main.go\0?? new.txt\0', editors = ['dev.zed.Zed'], top = '/repo', machine = null, cwd = '/repo', texts = {}, agents = [], known = [], sharedInit = {}, hcResult, execOverride, platform = 'macos', watchOverride, readOverride, checking = false } = {}) {
+function world({ pictures = {}, spaceFolder = '/repo', focusOn = null, storage = {}, everything = EVERY, ignored = '', deleted = '', found = '', copyImage, diff = '', layout = {}, mode = 'sidebar', viewer, file, target, tree = TREE, status = ' M b.md\0M  src/main.go\0?? new.txt\0', editors = ['dev.zed.Zed'], top = '/repo', machine = null, cwd = '/repo', texts = {}, agents = [], known = [], sharedInit = {}, hcResult, execOverride, platform = 'macos', watchOverride, readOverride, checking = false } = {}) {
   const store = new Map(Object.entries(sharedInit));
   const ran = [], execs = [], sent = [], clipboard = [], closed = [], overlays = [], urls = [], scrolled = [];
   const live = { pictures: { ...pictures }, layout, panes: [{ pane: 'p1', tab: 'tab1', cwd, terminal: 'term1' }, ...(focusOn ? [focusOn] : [])], focused: focusOn ? { space: 's', tab: focusOn.tab, pane: focusOn.pane, cwd: null } : { space: 's', tab: 'tab1', pane: 'p1', cwd, terminal: 'term1' }, agents, texts: { ...texts } };
@@ -107,7 +107,7 @@ function world({ pictures = {}, spaceFolder = '/repo', focusOn = null, storage =
       if (bin === 'sh' && args[2] === 'copy-image') return (typeof copyImage === 'function' ? copyImage(args) : copyImage) ?? { code: 0, stdout: `${args[5]}-${live.pictures[args[3]] ?? '111-3'}.${args[6]}` };
       if (bin === 'sh' && args[2] === 'index') return { code: 0, stdout: found };
       if (bin === 'git' && args.includes('--deleted')) return top ? { code: 0, stdout: deleted } : { code: 128, stdout: '' };
-      if (bin === 'git' && args.includes('ls-files')) return top ? { code: 0, stdout: everything } : { code: 128, stdout: '' };
+      if (bin === 'git' && args.includes('ls-files')) return top ? { code: 0, stdout: args.includes('--ignored') ? ignored : everything } : { code: 128, stdout: '' };
       if (bin === 'sh' && args[2] === 'fetch-image') return { code: 0, stdout: `${args[4]}.svg` };
       if (bin === 'sh') return { code: 0, stdout: (tree[args.at(-1)] ?? []).flatMap(([k, n]) => [k, n, '']).join('\0').replace(/\0\0/g, '\0') };
       if (bin === 'mdfind') return { code: 0, stdout: editors.some((b) => args[0].includes(b)) ? '/Apps/It.app\n' : '' };
@@ -1756,6 +1756,53 @@ test('dotfiles hide and show with the eye button or ., in the tree and the match
   assert.equal(again.kept.get('better-files.dotfiles'), 'true');
   await typeFilter(again, 'ci');
   assert.deepEqual(rowIds(again), ['files-row-.github', 'files-row-.github/ci.yml']);
+});
+
+test('Git-ignored files join the filter with the search button, and the choice is remembered', async () => {
+  const ignored = 'secret.log\0build/out.txt\0';
+  const h = await ready({ ignored });
+  await typeFilter(h, 'secret');
+  assert.match(strings(find(h.mod.render(), 'files-list')), /^No matches\.$/);
+  click(h, 'files-tool-ignored');
+  await h.flush();
+  assert.equal(h.kept.get('better-files.ignored'), 'true');
+  assert.deepEqual(rowIds(h), ['files-row-secret.log']);
+  click(h, 'files-tool-ignored');
+  await h.flush();
+  assert.equal(h.kept.get('better-files.ignored'), 'false');
+  assert.match(strings(find(h.mod.render(), 'files-list')), /^No matches\.$/);
+  const again = await ready({ ignored, storage: { 'better-files.ignored': 'true' } });
+  await typeFilter(again, 'out');
+  assert.deepEqual(rowIds(again), ['files-row-build', 'files-row-build/out.txt']);
+});
+
+test('the joined list keeps its last ignored file', async () => {
+  const h = await ready({ ignored: 'aa.log\0zz-last.log\0' });
+  await typeFilter(h, 'zz');
+  click(h, 'files-tool-ignored');
+  await h.flush();
+  assert.deepEqual(rowIds(h), ['files-row-zz-last.log']);
+});
+
+test('a toggle while the old list is still being read keeps the new choice', async () => {
+  let release;
+  const h = await ready({
+    ignored: 'secret.log\0',
+    execOverride: (bin, args) => {
+      if (bin === 'git' && args.includes('ls-files') && args.includes('--cached') && !release)
+        return new Promise((resolve) => {
+          release = () => resolve({ code: 0, stdout: EVERY });
+        });
+    },
+  });
+  await typeFilter(h, 'secret');
+  assert.ok(release, 'the old read is waiting');
+  click(h, 'files-tool-ignored');
+  await h.flush();
+  assert.deepEqual(rowIds(h), ['files-row-secret.log']);
+  release();
+  await h.flush();
+  assert.deepEqual(rowIds(h), ['files-row-secret.log'], 'the stale read is dropped');
 });
 
 test('collapse all closes every folder, and a marker inside one moves to its top folder', async () => {

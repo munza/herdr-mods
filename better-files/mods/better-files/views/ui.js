@@ -69,6 +69,7 @@ export function IconButton({
   disabled = false,
   spinning = false,
   small = false,
+  active = false,
 }) {
   const t = theme();
   return div()
@@ -79,7 +80,8 @@ export function IconButton({
     .items_center()
     .justify_center()
     .rounded(6)
-    .text_color(t.dim)
+    .text_color(active ? t.accent : t.dim)
+    .when(active, (el) => el.bg(t.selected))
     .accessibility_label(label)
     .tooltip(label)
     .when(!disabled, (el) =>

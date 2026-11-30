@@ -3,6 +3,7 @@ import { foldersTo } from "../files/filter.js";
 import { IconButton } from "./ui.js";
 
 const DOTFILES = "better-files.dotfiles";
+const IGNORED = "better-files.ignored";
 
 // Shown unless turned off, and remembered on this computer. Storage can be missing or
 // refuse, and then the choice lasts until Herdr restarts.
@@ -14,6 +15,16 @@ export function savedDotfiles() {
   }
 }
 
+// Off unless turned on: Git-ignored files are left out of the filter by default, since a
+// build folder or node_modules can hold tens of thousands of them.
+export function savedIgnored() {
+  try {
+    return localStorage.getItem(IGNORED) === "true";
+  } catch {
+    return false;
+  }
+}
+
 export const toolMethods = {
   toggleDotfiles(cx) {
     this.dotfiles = !this.dotfiles;
@@ -22,6 +33,22 @@ export const toolMethods = {
     } catch {
       // Not remembered, but still applied.
     }
+    cx.notify();
+  },
+
+  // Read the filter's list again, now with Git-ignored files or without them.
+  toggleIgnored(cx) {
+    this.searchIgnored = !this.searchIgnored;
+    try {
+      localStorage.setItem(IGNORED, String(this.searchIgnored));
+    } catch {
+      // Not remembered, but still applied.
+    }
+    this.index = null;
+    this.indexError = null;
+    this.matched = null;
+    this.indexGeneration = (this.indexGeneration ?? 0) + 1;
+    this.ensureIndex(cx);
     cx.notify();
   },
 
@@ -44,6 +71,14 @@ export const toolMethods = {
         label: this.dotfiles ? "Hide dotfiles" : "Show dotfiles",
         small: true,
         onClick: (cx) => this.toggleDotfiles(cx),
+      }),
+      IconButton({
+        id: "files-tool-ignored",
+        icon: "search-ignored",
+        label: this.searchIgnored ? "Leave Git-ignored files out of the filter" : "Search Git-ignored files too",
+        small: true,
+        active: this.searchIgnored,
+        onClick: (cx) => this.toggleIgnored(cx),
       }),
       IconButton({
         id: "files-tool-collapse",
