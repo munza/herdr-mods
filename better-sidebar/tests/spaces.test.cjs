@@ -80,8 +80,21 @@ function harness(stored = {}, options = {}) {
       e.svgPath = p;
       return e;
     },
+    image: (p) => {
+      const e = element();
+      e.imagePath = p;
+      return e;
+    },
     h_flex: element,
     v_flex: element,
+    InputState: {
+      new: (options = {}) => {
+        let value = options.value ?? "";
+        const on = {};
+        return { value: () => value, set_value: (v) => (value = v), on: (event, fn) => (on[event] = fn), focus() {}, handlers: on };
+      },
+    },
+    Input: { new: (state) => element().id("input") },
     spaces: () => live.spaces,
     panes: () => live.panes,
     machines: () => live.machines,
@@ -1073,7 +1086,7 @@ test("render reuses one snapshot of spaces, panes, machines and shared state acr
     };
   }
   const tree = h.mod.render();
-  assert.deepEqual(counts, { spaces: 1, panes: 1, machines: 1, shared: 2 });
+  assert.deepEqual(counts, { spaces: 1, panes: 1, machines: 1, shared: 3 });
   assert.equal(h.mod.renderFrame, null);
   assert.ok(text(tree).includes("#42"));
   assert.ok(text(tree).includes("PR may be stale"));
@@ -1098,4 +1111,80 @@ test("render replaces a stale renderFrame left by an interrupted pass", () => {
   assert.equal(h.mod.renderFrame, null);
   assert.ok(text(tree).includes("fresh-space"));
   assert.ok(!text(tree).includes("stale-space"));
+});
+
+const W = JSON.stringify([null, "/w"]);
+function iconHarness(icons) {
+  const h = harness();
+  h.live.spaces = [{ id: "s1", name: "warehouse", folder: "/w", active: true, tabs: [] }];
+  h.mod.shown.add("s1");
+  if (icons) h.values["space.icons"] = Object.fromEntries(Object.entries(icons).map(([, v]) => [W, v]));
+  return h;
+}
+const tileOf = (h) => find(h.mod.render(), "space-avatar-s1");
+function findWhere(node, test) {
+  if (test(node)) return node;
+  for (const child of node?.nodes ?? []) {
+    const hit = findWhere(child, test);
+    if (hit) return hit;
+  }
+}
+
+test("a space's tile shows its first letter until it has an icon", () => {
+  assert.match(text(tileOf(iconHarness())), /W/);
+});
+
+test("a space's tile shows its emoji, text, SVG or picture icon", () => {
+  assert.match(text(tileOf(iconHarness({ s1: "🚀" }))), /🚀/);
+  assert.match(text(tileOf(iconHarness({ s1: "API" }))), /API/);
+  assert.equal(findWhere(tileOf(iconHarness({ s1: "space-icons/db.svg" })), (n) => typeof n?.svgPath === "string")?.svgPath, "space-icons/db.svg");
+  assert.equal(findWhere(tileOf(iconHarness({ s1: "space-icons/logo.png" })), (n) => typeof n?.imagePath === "string")?.imagePath, "space-icons/logo.png");
+});
+
+test("a mistyped path shows the first letter, and a picture keeps the letter under it", () => {
+  for (const typo of ["space-icons/logo.pn", "logo.pn"]) {
+    const tile = text(tileOf(iconHarness({ s1: typo })));
+    assert.match(tile, /W/);
+    assert.doesNotMatch(tile, /logo/);
+  }
+  assert.match(text(tileOf(iconHarness({ s1: "pace-icons/missing.png" }))), /W/);
+});
+
+test("pressing a space's tile opens its icon picker without selecting or dragging the space", () => {
+  const h = iconHarness();
+  const tree = h.mod.render();
+  find(tree, "space-avatar-s1").handlers.mouse_down_left();
+  find(tree, "space-s1").handlers.mouse_down_left();
+  assert.equal(h.mod.pressed, null);
+  find(tree, "space-s1").handlers.mouse_up_left(null, h.cx);
+  assert.deepEqual(h.commands, []);
+});
+
+test("the picker sets an icon from its grid, and an empty field takes it away", () => {
+  const h = iconHarness();
+  find(h.mod.render(), "space-icon-s1").handlers.open_change(true, h.cx);
+  find(h.mod.render(), "space-icon-s1-0").handlers.click(null, h.cx);
+  assert.equal(JSON.stringify(h.values["space.icons"]), JSON.stringify({ [W]: "🚀" }));
+  assert.equal(h.mod.iconFor, null);
+  find(h.mod.render(), "space-icon-s1").handlers.open_change(true, h.cx);
+  h.mod.iconInput.set_value(" ");
+  h.mod.iconInput.handlers.submit(null, h.cx);
+  assert.equal(JSON.stringify(h.values["space.icons"]), JSON.stringify({}));
+});
+
+test("Enter saves the typed icon for the picker's space, even once the popup has closed", () => {
+  const h = iconHarness();
+  const menu = find(h.mod.render(), "space-icon-s1");
+  menu.handlers.open_change(true, h.cx);
+  h.mod.iconInput.set_value("👽");
+  menu.handlers.open_change(false, h.cx);
+  h.mod.iconInput.handlers.submit(null, h.cx);
+  assert.equal(JSON.stringify(h.values["space.icons"]), JSON.stringify({ [W]: "👽" }));
+});
+
+test("a space opened again in the same folder gets its icon back", () => {
+  const h = iconHarness({ s1: "🚀" });
+  h.live.spaces = [{ id: "s2", name: "warehouse", folder: "/w", active: true, tabs: [] }];
+  h.mod.shown.add("s2");
+  assert.match(text(find(h.mod.render(), "space-avatar-s2")), /🚀/);
 });

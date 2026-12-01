@@ -1,7 +1,7 @@
 // The spaces list: right-aligned branches, nested worktrees and a PR status line.
 // Repository facts follow each space's first terminal.
-import { div } from "gpui-kit";
-import { v_flex, h_flex, ScrollHandle } from "gpui-base";
+import { div, svg, image } from "gpui-kit";
+import { v_flex, h_flex, ScrollHandle, InputState, Input } from "gpui-base";
 import {
   spaces,
   machines,
@@ -35,6 +35,12 @@ const spaceSortOf = () => {
   const id = shared("spaces.sort");
   return SPACE_SORTS.find((s) => s.id === id) ?? SPACE_SORTS[0];
 };
+
+// The icon picker's choices. Anything else can be typed: an emoji, or a path under Herdr's home.
+const SPACE_ICONS = [
+  "🚀", "📦", "🛠️", "🧪", "🐛", "📚", "🌐", "🗄️", "🎨", "🎬", "🤖", "🔒",
+  "⚙️", "📈", "🧩", "🔥", "⭐", "🐳", "🦀", "🐍", "☕", "🍎", "🐧", "🏠",
+];
 
 const USUAL_BRANCHES = new Set(["main", "master"]);
 const rowHeight = ({ tree }) => (tree ? 28 : 30);
@@ -101,6 +107,7 @@ export class Spaces {
     this.clickedAt = -Infinity;
     this.sortOpen = false;
     this.sortFocus = cx.focus_handle();
+    this.iconFocus = cx.focus_handle();
     // Each tab's last state and when it changed (ms), kept across restarts, for Recent.
     try {
       this.changed = JSON.parse(localStorage.getItem("spaces.changed") ?? "{}");
@@ -1009,6 +1016,10 @@ export class Spaces {
   withDragging(row, w) {
     return row
       .on_mouse_down("left", () => {
+        if (this.avatarPress === w.id) {
+          this.avatarPress = null;
+          return;
+        }
         this.pressed = w.id;
         this.over = w.id;
       })
@@ -1042,7 +1053,7 @@ export class Spaces {
       .gap(9)
       .items_center()
       .when(Boolean(tree), (el) => el.when(!this.under, (e) => e.pl(22)).child(Icon("branch", 13).text_color(t.dim)))
-      .when(!tree, (el) => el.child(this.avatar(w, t)))
+      .when(!tree, (el) => el.child(this.iconMenu(w, t)))
       .child(
         div().flex_initial().min_w(48).truncate().tooltip(w.name).text_color(t.foreground).child(w.name),
       )
@@ -1053,17 +1064,118 @@ export class Spaces {
   avatar(w, t) {
     const color = (this.renderFrame?.colors ?? shared("space.colors") ?? {})[w.id] ?? "ansi6";
     const fill = color.startsWith("#") ? color : (AVATAR_COLORS[color] ?? t[color]);
-    return h_flex()
-      .size(18)
-      .flex_none()
-      .rounded(5)
+    const icon = (this.renderFrame?.icons ?? shared("space.icons") ?? {})[this.iconKey(w)];
+    const tile = h_flex().relative().size(18).flex_none().rounded(5).overflow_hidden().items_center().justify_center();
+    // An emoji (or any text that isn't a path) is drawn as is, clipped to the tile.
+    if (icon && !/[\\/]|\.\w+$/.test(icon)) return tile.text_size(14).child(icon);
+    // An SVG is tinted like the letter. A picture covers the letter, so a missing file leaves it showing.
+    // shortcut: a missing SVG leaves the tile empty; check the file on save if that bites.
+    const letter = tile
       .bg(fill)
-      .items_center()
-      .justify_center()
       .text_size(TEXT.avatar)
       .font_bold()
       .text_color("#ffffff")
-      .child([...w.name][0]?.toUpperCase() ?? "?");
+      .child(/\.svg$/i.test(icon) ? svg(icon).size(12) : ([...w.name][0]?.toUpperCase() ?? "?"));
+    if (!/\.(png|jpe?g|gif|webp)$/i.test(icon)) return letter;
+    return letter.child(image(icon).absolute().top(0).left(0).size(18));
+  }
+
+  // Icons follow the folder, so a space closed and opened there again gets its icon back.
+  // shortcut: the first terminal's folder, as for Git; one cd'd elsewhere shows the letter until it's back.
+  iconKey(w) {
+    return this.renderFrame?.checkoutKeyBySpace.get(w.id) ?? checkoutKey(w, panes());
+  }
+
+  // An empty value takes the icon away, back to the first letter.
+  setIcon(key, value, cx) {
+    const icons = { ...(shared("space.icons") ?? {}) };
+    if (value.trim()) icons[key] = value.trim();
+    else delete icons[key];
+    setShared("space.icons", icons);
+    this.iconFor = null;
+    cx.notify();
+  }
+
+  // Clicking a space's tile picks its icon; the rest of the row still selects it.
+  iconMenu(w, t) {
+    const open = this.iconFor === w.id;
+    const key = this.iconKey(w);
+    const current = (this.renderFrame?.icons ?? shared("space.icons") ?? {})[key];
+    return Menu({
+      id: `space-icon-${w.id}`,
+      open,
+      focus: this.iconFocus,
+      anchor: "top_left",
+      width: 196,
+      onOpenChange: (value, cx) => {
+        if (value) this.openIconMenu(w, key, current, cx);
+        else if (open) this.iconFor = null;
+        cx.notify();
+      },
+      trigger: div()
+        .id(`space-avatar-${w.id}`)
+        .cursor_pointer()
+        .when(!open, (el) => el.tooltip("Change icon"))
+        // Seen before the row's own press, so this click doesn't select or drag.
+        .on_mouse_down("left", () => {
+          this.avatarPress = w.id;
+        })
+        .child(this.avatar(w, t)),
+      children: open
+        ? [
+            MenuLabel("Space icon"),
+            h_flex()
+              .flex_wrap()
+              .gap(2)
+              .px(4)
+              .pb(4)
+              .children(
+                SPACE_ICONS.map((icon, i) =>
+                  h_flex()
+                    .id(`space-icon-${w.id}-${i}`)
+                    .size(28)
+                    .items_center()
+                    .justify_center()
+                    .rounded(6)
+                    .cursor_pointer()
+                    .text_size(15)
+                    .when(icon === current, (el) => el.bg(t.selected))
+                    .hover((s) => s.bg(t.hover))
+                    .on_click((_e, cx) => this.setIcon(key, icon, cx))
+                    .child(icon),
+                ),
+              ),
+            h_flex()
+              .px(4)
+              .pb(4)
+              .child(
+                Input.new(this.iconInput)
+                  .h(28)
+                  .px(8)
+                  .rounded(6)
+                  .border_1()
+                  .border_color(t.input)
+                  .bg(t.background)
+                  .text_size(TEXT.small)
+                  .text_color(t.foreground),
+              ),
+          ]
+        : [],
+    });
+  }
+
+  // Enter saves the field for the space it was opened for: the popup may close first.
+  openIconMenu(w, key, current, cx) {
+    this.iconFor = w.id;
+    this.iconTarget = key;
+    if (!this.iconInput) {
+      this.iconInput = InputState.new({ placeholder: "Emoji or path; empty: letter" });
+      this.iconInput.on("submit", (_e, cx) => this.setIcon(this.iconTarget, this.iconInput.value(), cx));
+    }
+    this.iconInput.set_value(current ?? "");
+    this.iconInput.focus();
+    // Again once the popup has drawn, as Herdr's prompt does.
+    cx.timer?.after?.(100, () => this.iconFor === w.id && this.iconInput.focus());
   }
 
   compact({ w, i }, t) {
@@ -1141,6 +1253,7 @@ export class Spaces {
       ms: machines(),
       sort: spaceSortOf(),
       colors: shared("space.colors") ?? {},
+      icons: shared("space.icons") ?? {},
       folderBySpace,
       branchBySpace,
       checkoutKeyBySpace,
