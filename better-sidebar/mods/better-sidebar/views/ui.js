@@ -116,7 +116,7 @@ export function Rail(kind, mid = 15) {
 }
 
 // A popup anchored to its trigger.
-export function Menu({ id, open, onOpenChange, focus, trigger, children, width = 220 }) {
+export function Menu({ id, open, onOpenChange, focus, trigger, children, width = 220, anchor = "top_right" }) {
   const t = theme();
   const body = v_flex()
     .id(`${id}-body`)
@@ -137,7 +137,7 @@ export function Menu({ id, open, onOpenChange, focus, trigger, children, width =
     .children(children);
   return Popover.new(id)
     .open(open)
-    .anchor("top_right")
+    .anchor(anchor)
     .track_focus(focus)
     .on_open_change((value, cx) => onOpenChange(value, cx))
     .trigger(trigger)

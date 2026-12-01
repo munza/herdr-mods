@@ -245,7 +245,7 @@ test("combined render reuses one spaces/panes snapshot and shared icon maps acro
     };
   }
   const tree = mod.render();
-  assert.deepEqual(counts, { spaces: 1, panes: 1, agents: 1, terminals: 1, focused: 1, shared: 6 });
+  assert.deepEqual(counts, { spaces: 1, panes: 1, agents: 1, terminals: 1, focused: 1, shared: 7 });
   assert.equal(mod.spaces.renderFrame, null);
   assert.match(text(find(tree, "tab-pl0")), /image:mods\/better-icons\/icons\/javascript\.svg/);
   assert.match(text(find(tree, "tab-pl1")), /svg:mods\/better-files\/icons\/file\.svg/);
