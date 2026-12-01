@@ -1169,7 +1169,7 @@ export class Spaces {
     this.iconFor = w.id;
     this.iconTarget = key;
     if (!this.iconInput) {
-      this.iconInput = InputState.new({ placeholder: "Emoji or path; empty: letter" });
+      this.iconInput = InputState.new({ placeholder: "Emoji or path" });
       this.iconInput.on("submit", (_e, cx) => this.setIcon(this.iconTarget, this.iconInput.value(), cx));
     }
     this.iconInput.set_value(current ?? "");
