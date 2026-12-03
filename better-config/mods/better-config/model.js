@@ -4,7 +4,8 @@
 // A mod describes its settings in mods/<name>/mod.schema.json, a JSON Schema of its whole
 // mod.json. Under properties.settings, each setting has the standard title, description,
 // type, default, enum, minimum and maximum, plus format "duration", "size", "key" or "json",
-// and x-step, x-unit and x-labels ({ "id": "Label" } for an enum). A "key" setting names, in
+// and x-step, x-unit, x-labels ({ "id": "Label" } for an enum) and x-control ("select" or
+// "segments", how an enum is drawn). A "key" setting names, in
 // x-action, the keys.json action it binds ("mod.open:better-search"). A "json" setting is a
 // string holding JSON, edited in a multi-line box. mod.json's own settings block holds
 // only what the person changed. A key there the schema doesn't describe still shows.
@@ -121,6 +122,7 @@ export function fieldsOf(schema, settings) {
       step: typeof spec["x-step"] === "number" && spec["x-step"] > 0 ? spec["x-step"] : 1,
       unit: typeof spec["x-unit"] === "string" ? spec["x-unit"] : "",
       action: typeof spec["x-action"] === "string" ? spec["x-action"] : null,
+      control: spec["x-control"] === "select" || spec["x-control"] === "segments" ? spec["x-control"] : null,
     };
   });
   const known = new Set(fields.map((f) => f.key));

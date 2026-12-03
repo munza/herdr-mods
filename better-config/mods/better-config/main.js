@@ -551,7 +551,8 @@ export default class BetterConfig extends View {
     const shown = value === undefined ? field.default : value;
     if (field.type === "boolean") return this.toggle(t, id, shown === true, (cx) => set(!(shown === true), cx));
     if (field.type === "choice" && field.choices)
-      return Object.keys(field.choices).length <= 4
+      // x-control picks the control; without it, up to four choices are buttons.
+      return field.control === "segments" || (field.control !== "select" && Object.keys(field.choices).length <= 4)
         ? this.segments(t, id, field.choices, shown, (v, cx) => set(v, cx))
         : this.dropdown(t, id, field.title, field.choices, shown, (v, cx) => set(v, cx));
     if (field.type === "number" && typeof shown === "number") {

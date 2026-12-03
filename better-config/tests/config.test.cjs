@@ -41,6 +41,15 @@ test("fields: described ones in order, then the rest with a guessed type", async
   assert.equal((await load()).fieldsOf(null, { a: true })[0].type, "boolean");
 });
 
+test("x-control picks how a choice is drawn, and only select or segments count", async () => {
+  const { fieldsOf } = await load();
+  const choice = (extra) => ({ properties: { settings: { properties: { c: { enum: ["a", "b"], default: "a", ...extra } } } } });
+  assert.equal(fieldsOf(choice({ "x-control": "select" }), {})[0].control, "select");
+  assert.equal(fieldsOf(choice({ "x-control": "segments" }), {})[0].control, "segments");
+  assert.equal(fieldsOf(choice({ "x-control": "radio" }), {})[0].control, null);
+  assert.equal(fieldsOf(choice({}), {})[0].control, null);
+});
+
 test("values are checked against their field", async () => {
   const { problemWith } = await load();
   const f = await byKey();
