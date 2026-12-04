@@ -126,11 +126,16 @@ export const tabBarMethods = {
       );
   },
 
+  // The -4px margins put the 12px icon a gap from the name and a padding from the
+  // tab's edge, like the tab's other contents.
   closeTabButton(tab) {
     return this.simple(`close-${tab.id}`, Icon("close", 12), "Close tab", (_e, cx) => {
       this.cancelDrags(cx);
       run("tab.close", { id: tab.id });
-    }).on_mouse_up("left", (_e, cx) => cx.stop_propagation());
+    })
+      .size(20)
+      .mx(-4)
+      .on_mouse_up("left", (_e, cx) => cx.stop_propagation());
   },
 
   dragPreview(t) {
