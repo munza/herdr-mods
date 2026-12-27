@@ -82,7 +82,7 @@ export class PRStatusObserver {
               // Retain last-good status on a network error, but never carry a
               // previous branch's PR across a branch switch.
               this.entries.set(key, {
-                prs: previous?.branch === place.branch ? previous.prs : [],
+                prs: previous && previous.branch === place.branch ? previous.prs : [],
                 branch: place.branch,
                 error: error.message,
                 updated: previous?.updated,
