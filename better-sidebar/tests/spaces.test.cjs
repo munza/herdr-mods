@@ -293,6 +293,20 @@ test("polling deduplicates paths, throttles, and hides stale PRs on branch chang
   assert.equal(h.observer.entries.size, 0);
 });
 
+test("a first lookup that fails without a known branch keeps the other checkouts going", async () => {
+  const h = harness();
+  h.observer.lookup = async (place) => {
+    if (place.folder === "/away") throw Error("offline");
+    return [{ number: 1 }];
+  };
+  // No branch yet and nothing published before: both sides of the branch check are undefined.
+  h.observer.refresh([{ folder: "/away" }, { folder: "/repo", branch: "main" }], h.cx);
+  await h.flush();
+  assert.match(h.observer.entries.get('[null,"/away"]').error, /offline/);
+  assert.equal(h.observer.entries.get('[null,"/away"]').prs.length, 0);
+  assert.equal(h.observer.entries.get('[null,"/repo"]').prs[0].number, 1);
+});
+
 test("late PR results cannot publish after switching branch or removing the checkout", async () => {
   const h = harness(),
     place = { folder: "/repo", branch: "main" };
