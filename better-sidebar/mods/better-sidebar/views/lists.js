@@ -66,6 +66,7 @@ export class Lists {
     order.push(...pinList);
     const pins = new Set(pinList);
     const hasAgentTab = new Set(all.map((a) => a.tab));
+    const subTabs = this.subAgentTabs(view);
     const agentsByTab = new Map();
     const focusedSpaces = new Set();
     for (const a of all) {
@@ -79,13 +80,14 @@ export class Lists {
     const nest = (lines, row) => h_flex().children(lines.map((l) => Rail(l))).child(row.flex_1().min_w(0));
     // A space's agents hang from its line; a main space's worktrees come after them,
     // so its line carries on, and a worktree's own agents sit one step further in.
-    // Every tab shows: a tab with agents as its agents, any other as itself.
+    // Every tab shows: a tab with agents as its agents, one holding only sub-agents
+    // under their parent, any other as itself.
     const shownTab = "shownTab" in view ? view.shownTab : focused()?.tab;
     this.spaces.under = ({ w, tree, kids }) => {
       const items = w.tabs.flatMap((tab) =>
         hasAgentTab.has(tab.id)
           ? (agentsByTab.get(tab.id) ?? []).map((a) => ({ a }))
-          : tab.settled ? [] : [{ tab }],
+          : tab.settled || subTabs.has(tab.id) ? [] : [{ tab }],
       );
       for (const x of items) if (x.a) order.push(x.a.address);
       const before = tree ? [tree.startsWith("└") ? "" : "│"] : [];
@@ -98,12 +100,37 @@ export class Lists {
       });
     };
     // One row lit: a space whose focused agent or tab shows beneath it leaves it to that row.
+    // A sub-agent under a folded parent has no row to light, so its space stays lit.
     this.spaces.quiet = (w) =>
-      focusedSpaces.has(w.id) || w.tabs.some((tab) => tab.id === shownTab && !hasAgentTab.has(tab.id));
+      focusedSpaces.has(w.id) ||
+      w.tabs.some(
+        (tab) =>
+          tab.id === shownTab &&
+          !hasAgentTab.has(tab.id) &&
+          !this.agents.folded.has(subTabs.get(tab.id)),
+      );
     const frame = this.spaces.createFrame({ sp: view.sp, ps: view.allPanes });
     const body = this.spaces.body(t, false, frame);
     setAgentOrder(order);
     return root.child(body);
+  }
+
+  // Tabs whose every pane is a sub-agent already listed under a parent in the same space,
+  // each with that parent's address. A tab with anything else in it, or whose parent is in
+  // another space, keeps its own row, or the space would not show it at all.
+  subAgentTabs(view) {
+    const spaceOfTab = new Map(view.sp.flatMap((s) => (s.tabs ?? []).map((tab) => [tab.id, s.id])));
+    const parentOf = new Map();
+    for (const a of view.model)
+      for (const { t: k } of this.agents.tree(view.all, a.address, [], view.childrenByParent))
+        parentOf.set(k.address, a);
+    const found = new Map();
+    for (const [tab, list] of view.panesByTab) {
+      const parents = list.map((p) => parentOf.get(p.terminal));
+      if (parents.length && parents.every((a) => a && a.space === spaceOfTab.get(tab)))
+        found.set(tab, parents[0].address);
+    }
+    return found;
   }
 
   // Tabs side by side from the left, the picked one filled.

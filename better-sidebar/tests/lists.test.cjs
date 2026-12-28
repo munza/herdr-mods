@@ -138,6 +138,43 @@ test("in Spaces a pinned agent sits above every space", async () => {
 
 });
 
+// t9, started by t1 of space shop, has a pane of its own in tab d.
+async function withSubAgent({ parent = "t1", panes = [{ pane: "p-t9", tab: "d", terminal: "t9" }] } = {}) {
+  const h = await harness({ panes });
+  h.context.terminals = () => [{ address: "t9", parent, state: "live", name: "helper", status: "working" }];
+  h.live.agents.push({ ...h.live.agents[0], address: "t9", pane: "p-t9", tab: "d", tab_name: "Helper" });
+  h.rows = () => ids(h.mod.render()).filter((id) => /^(space-(shop|docs)|(ag|sub)-t\d|tab-\w)$/.test(id));
+  return h;
+}
+
+test("in Spaces a sub-agent with its own tab shows once, under its parent", async () => {
+  const { rows } = await withSubAgent();
+  assert.deepEqual(rows(), ["space-shop", "ag-t1", "sub-t9", "ag-t3", "space-docs", "ag-t2"]);
+});
+
+test("a sub-agent's tab keeps its row when it holds another pane, or its parent is in another space", async () => {
+  const split = await withSubAgent({
+    panes: [
+      { pane: "p-t9", tab: "d", terminal: "t9" },
+      { pane: "p-sh", tab: "d", terminal: "t8" },
+    ],
+  });
+  assert.ok(split.rows().includes("tab-d"));
+  const away = await withSubAgent({ parent: "t2" });
+  assert.deepEqual(away.rows(), ["space-shop", "ag-t1", "ag-t3", "tab-d", "space-docs", "ag-t2", "sub-t9"]);
+});
+
+test("a focused sub-agent's space is lit only while its parent is folded", async () => {
+  const { mod, context } = await withSubAgent();
+  context.focused = () => ({ space: "shop", tab: "d", agent: "t9" });
+  mod.render();
+  const shop = context.spaces()[0];
+  assert.equal(mod.spaces.quiet(shop), true);
+  mod.agents.folded.add("t1");
+  mod.render();
+  assert.equal(mod.spaces.quiet(shop), false);
+});
+
 test("a mod's tab shows its pane's own published icon before the mod's, in colour when it says so", async () => {
   const panes = [{ pane: "pd", tab: "d", mod: "better-files" }];
   const modIcons = { "better-files": "mods/better-files/icons/file.svg" };
